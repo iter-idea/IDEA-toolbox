@@ -76,10 +76,20 @@ export class Calendar extends Resource {
   safeLoad(newData: any, safeData: any): void {
     super.safeLoad(newData, safeData);
     this.calendarId = safeData.calendarId;
-    if (safeData.teamId) this.teamId = safeData.teamId;
-    else if (safeData.userId) this.userId = safeData.userId;
+    // shared or private, internal or external, and its creator: as it was created, whatever the new data says (a
+    // restore without its `else delete` would let the new data set what the stored calendar lacks)
+    if (safeData.teamId) {
+      this.teamId = safeData.teamId;
+      delete this.userId;
+    } else {
+      if (safeData.userId) this.userId = safeData.userId;
+      else delete this.userId;
+      delete this.teamId;
+    }
     if (safeData.external) this.external = safeData.external;
+    else delete this.external;
     if (safeData.teamId && safeData.createdByUserId) this.createdByUserId = safeData.createdByUserId;
+    else delete this.createdByUserId;
   }
 
   validate(): string[] {

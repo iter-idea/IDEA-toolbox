@@ -158,8 +158,11 @@ export class Appointment extends Resource {
     this.appointmentId = safeData.appointmentId;
     this.calendarId = safeData.calendarId;
     this.iCalUID = safeData.iCalUID;
+    // as they were stored, whatever the new data says: the links have actions of their own
     if (safeData.masterAppointmentId) this.masterAppointmentId = safeData.masterAppointmentId;
+    else delete this.masterAppointmentId;
     if (safeData.linkedTo) this.linkedTo = safeData.linkedTo;
+    else delete this.linkedTo;
     if (!this.linkToOrigin)
       if (this.notifications.length) {
         this.internalNotificationProject = safeData.internalNotificationProject;
