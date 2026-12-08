@@ -91,8 +91,11 @@ export class CustomFieldMeta extends Resource {
 
   safeLoad(newData: any, safeData: any, languages?: Languages): void {
     super.safeLoad(newData, safeData, languages);
+    // the keys are the stored item's: the new data can't set what it lacks
     if (safeData.teamId) this.teamId = safeData.teamId;
+    else delete this.teamId;
     if (safeData.fieldId) this.fieldId = safeData.fieldId;
+    else delete this.fieldId;
   }
 
   validate(languages?: Languages): string[] {

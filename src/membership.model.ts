@@ -46,7 +46,9 @@ export class Membership extends Resource {
     super.safeLoad(newData, safeData);
     this.teamId = safeData.teamId;
     this.userId = safeData.userId;
+    // as stored, whatever the new data says: an invitation is accepted through its own link
     if (safeData.pendingInvitation) this.pendingInvitation = safeData.pendingInvitation;
+    else delete this.pendingInvitation;
   }
 
   validate(): string[] {

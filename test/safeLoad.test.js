@@ -1,13 +1,13 @@
 'use strict';
 
-// Test suite for the `safeLoad` of `Calendar` and `Appointment` — see src/calendar.model.ts, src/appointment.model.ts.
+// Test suite for the `safeLoad` of `Calendar`, `Appointment`, `Membership` and `CustomFieldMeta` (see src/).
 // Plain CommonJS so it is neither linted (eslint targets *.ts) nor compiled by tsc.
 // Run with: npm test  (compiles to dist/ first, then `node --test`).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { Calendar, Appointment } = require('../dist/index.js');
+const { Calendar, Appointment, Membership, CustomFieldMeta, Languages } = require('../dist/index.js');
 
 const load = (Model, body, stored) => {
   const resource = new Model();
@@ -60,4 +60,28 @@ test('Appointment.safeLoad — the links stay as stored', () => {
   assert.equal(a.appointmentId, 'a1');
   assert.equal(a.masterAppointmentId, undefined);
   assert.equal(a.linkedTo, undefined);
+});
+
+test('Membership.safeLoad — the invitation stays as stored', () => {
+  const stored = { teamId: 't', userId: 'u', name: 'A' };
+  const accepted = load(Membership, { teamId: 'x', userId: 'y', name: 'Ann', pendingInvitation: true }, stored);
+  assert.equal(accepted.teamId, 't');
+  assert.equal(accepted.userId, 'u');
+  assert.equal(accepted.pendingInvitation, undefined, "a member can't be put back to pending by an update");
+  const pending = load(Membership, { name: 'Ann' }, { ...stored, pendingInvitation: true });
+  assert.equal(pending.pendingInvitation, true, 'nor an invitation accepted by an update');
+});
+
+test('CustomFieldMeta.safeLoad — the keys stay as stored', () => {
+  const languages = new Languages({ default: 'en', available: ['en'] });
+  const body = { teamId: 'otherTeam', fieldId: 'otherField', name: { en: 'Size' }, type: 'STRING' };
+  const withoutKeys = new CustomFieldMeta(null, languages);
+  withoutKeys.safeLoad(body, new CustomFieldMeta({ name: { en: 'Size' }, type: 'STRING' }, languages), languages);
+  assert.equal(withoutKeys.teamId, undefined, 'the new data sets no key the stored item lacks');
+  assert.equal(withoutKeys.fieldId, undefined);
+  const withKeys = new CustomFieldMeta(null, languages);
+  const stored = new CustomFieldMeta({ teamId: 't', fieldId: 'f', name: { en: 'Size' }, type: 'STRING' }, languages);
+  withKeys.safeLoad(body, stored, languages);
+  assert.equal(withKeys.teamId, 't');
+  assert.equal(withKeys.fieldId, 'f');
 });
