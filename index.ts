@@ -1,4 +1,5 @@
 export * from './src/address.model';
+export * from './src/aiJob.model';
 export * from './src/amazonTranslateLanguages.enum';
 export * from './src/announcement.model';
 export * from './src/APIRequestLog.model';
