@@ -3,36 +3,42 @@ import { Resource } from './resource.model';
 import { nowISOString, toISOString } from './utils';
 
 /**
- * A unit of work of an AI function of IDEA's AI standard: the reading, classification or generation a project queues
- * for a model, identified by the function (`feature`) and by an idempotency key of its own (e.g. the id of the document
- * to read). The back-end writes it (idea-aws's `AI`); the front-end reads its status and its output, which is the
- * function's proposal, until a person confirms or corrects it.
+ * A request of an AI function's work of IDEA's AI standard: the reading, classification or generation a project asks
+ * of a model, identified by the function (`feature`) and by an idempotency key of its own (e.g. the id of the document
+ * to read). The back-end writes it (idea-aws's `AI`), and serves it without its trace; the front-end reads its status
+ * and its output, which is the function's proposal, until a person confirms or corrects it.
  */
-export class AIJob extends Resource {
+export class AIRequest extends Resource {
   /**
-   * The AI function the job belongs to, e.g. `ddtReader`: with `key`, the identity of the job.
+   * The AI function the request belongs to, e.g. `aiCoverReader`: with `key`, the identity of the request.
    */
   feature: string;
   /**
-   * The idempotency key of the job within its function, e.g. the id of the document it reads: a function runs a key
+   * The idempotency key of the request within its function, e.g. the id of the document it reads: a function runs a key
    * once, however many times it is queued.
    */
   key: string;
   /**
-   * The status of the job: queued, done with an output, failed after its attempts, or skipped (`skipReason` says why,
-   * e.g. the function was switched off).
+   * The status of the request: queued, done with an output, failed after its attempts, or skipped (`skipReason` says
+   * why). A request made while the function can't run is recorded as skipped (`DISABLED`, `BUDGET`, `UNAVAILABLE`), and
+   * queued at the next request of its key once it can.
    */
-  status: AIJobStatus;
+  status: AIRequestStatus;
   /**
-   * Why a skipped job wasn't run: `DISABLED` (the function's kill switch), `BUDGET` (the stage's budget for the month,
-   * or the function's share of it for the day, is reached) or a reason of the function's own.
+   * Why a skipped request wasn't run: one of `AISkipReason` (the function switched off, a budget reached, a document
+   * gone, too large or in a format the model doesn't read) or a reason of the function's own (e.g. `TOO_LONG`).
    */
   skipReason?: string;
   /**
-   * What the function needs to know about the job besides its key, e.g. the ids of the entities involved; a few short
-   * strings, never the content to read.
+   * What the function needs to know about the request besides its key, e.g. the ids of the entities involved; a few
+   * short strings, never the content to read.
    */
   context: Record<string, string>;
+  /**
+   * The documents the request reads, by reference: the API that queues the request names them, and the function loads
+   * them.
+   */
+  documents: AIRequestDocument[];
   /**
    * The function's output (its proposal), in the shape the function's schema defines; only once `DONE`. As stored: an
    * empty string of the model's answer reads back as `null`.
@@ -47,32 +53,32 @@ export class AIJob extends Resource {
    */
   promptVersion?: string;
   /**
-   * The tokens and the estimated cost of the calls the job made: of a failed job too, for what it spent.
+   * The tokens and the estimated cost of the calls the request made: of a failed request too, for what it spent.
    */
   usage?: AIUsage;
   /**
-   * How long the job's work took, in milliseconds.
+   * How long the request's work took, in milliseconds.
    */
   durationMs?: number;
   /**
-   * How many times the job was attempted.
+   * How many times the request was attempted.
    */
   attempts: number;
   /**
-   * A failed job's error, as a short code: never the content the model received or produced (what was wrong with an
+   * A failed request's error, as a short code: never the content the model received or produced (what was wrong with an
    * answer is in the trace, when the function keeps one).
    */
   error?: string;
   /**
-   * When the job was queued.
+   * When the request was made.
    */
   createdAt: ISOString;
   /**
-   * When the job's last attempt started.
+   * When the request's last attempt started.
    */
   startedAt?: ISOString;
   /**
-   * When the job ended (done, failed or skipped).
+   * When the request ended (done, failed or skipped).
    */
   completedAt?: ISOString;
   /**
@@ -90,7 +96,7 @@ export class AIJob extends Resource {
    */
   trace?: AITrace;
   /**
-   * When the job's record expires (epoch seconds, the table's TTL): the function's retention.
+   * When the request's record expires (epoch seconds, the table's TTL): the function's retention.
    */
   expiresAt?: number;
 
@@ -98,11 +104,12 @@ export class AIJob extends Resource {
     super.load(x);
     this.feature = this.clean(x.feature, String);
     this.key = this.clean(x.key, String);
-    this.status = this.clean(x.status, String, AIJobStatus.PENDING);
+    this.status = this.clean(x.status, String, AIRequestStatus.PENDING);
     if (x.skipReason) this.skipReason = this.clean(x.skipReason, String);
     this.context = {};
     if (x.context && typeof x.context === 'object')
       Object.keys(x.context).forEach(k => (this.context[k] = this.clean(x.context[k], String)));
+    this.documents = this.cleanArray(x.documents, d => new AIRequestDocument(d));
     if (x.output !== undefined && x.output !== null) this.output = x.output;
     if (x.model) this.model = this.clean(x.model, String);
     if (x.promptVersion) this.promptVersion = this.clean(x.promptVersion, String);
@@ -123,32 +130,41 @@ export class AIJob extends Resource {
     const e = super.validate();
     if (this.iE(this.feature)) e.push('feature');
     if (this.iE(this.key)) e.push('key');
-    if (!Object.values(AIJobStatus).includes(this.status)) e.push('status');
+    if (!Object.values(AIRequestStatus).includes(this.status)) e.push('status');
     if (this.outcome && !Object.values(AIOutcome).includes(this.outcome)) e.push('outcome');
     return e;
   }
 
   /**
-   * Whether the job is still queued, or running.
+   * Whether the request is still queued, or running.
    */
   isPending(): boolean {
-    return this.status === AIJobStatus.PENDING;
+    return this.status === AIRequestStatus.PENDING;
   }
   /**
-   * Whether the job produced an output.
+   * Whether the request produced an output.
    */
   isDone(): boolean {
-    return this.status === AIJobStatus.DONE;
+    return this.status === AIRequestStatus.DONE;
   }
   /**
-   * Whether the job ended, with or without an output: done, failed or skipped.
+   * Whether the request ended, with or without an output: done, failed or skipped.
    */
   isSettled(): boolean {
     return !this.isPending();
   }
+  /**
+   * Whether the function couldn't do the request: switched off, out of budget or unreachable, or failed for a cause
+   * that isn't the content. Unlike a request with nothing to propose, it may run once the function can.
+   */
+  isUnavailable(): boolean {
+    if (this.status === AIRequestStatus.SKIPPED) return AVAILABILITY_SKIP_REASONS.includes(this.skipReason);
+    if (this.status === AIRequestStatus.FAILED) return !CONTENT_ERRORS.includes(this.error);
+    return false;
+  }
 
   /**
-   * Drop the trace, before the job leaves the back-end: it holds the prompt's text.
+   * Drop the trace, before the request leaves the back-end: it holds the prompt's text.
    */
   hideTrace(): this {
     delete this.trace;
@@ -157,9 +173,76 @@ export class AIJob extends Resource {
 }
 
 /**
- * The status of an AI job.
+ * A document an AI request reads, by reference: a file of one of the media folders the function declares, never its
+ * content.
  */
-export enum AIJobStatus {
+export class AIRequestDocument extends Resource {
+  /**
+   * The name the model sees, and the trace keeps: a neutral one (`cover`, `delivery note`), never the name of the file
+   * a user uploaded, which would reach the model as an instruction could.
+   */
+  name: string;
+  /**
+   * The media folder, by its name in the function's declaration (e.g. `images`, `attachments`): the stage's subfolder
+   * is the function's.
+   */
+  folder: string;
+  /**
+   * The file's key within the folder, e.g. `<id>.png`.
+   */
+  key: string;
+
+  load(x: any): void {
+    super.load(x);
+    this.name = this.clean(x.name, String);
+    this.folder = this.clean(x.folder, String);
+    this.key = this.clean(x.key, String);
+  }
+
+  validate(): string[] {
+    const e = super.validate();
+    if (this.iE(this.name)) e.push('name');
+    if (this.iE(this.folder)) e.push('folder');
+    if (this.iE(this.key)) e.push('key');
+    return e;
+  }
+}
+
+/**
+ * Why a request was skipped, for the reasons of IDEA's AI standard; a function may skip a request for reasons of its
+ * own too.
+ */
+export enum AISkipReason {
+  /**
+   * The function's kill switch is off.
+   */
+  DISABLED = 'DISABLED',
+  /**
+   * The stage's budget for the month, or the function's share of it for the day, is reached.
+   */
+  BUDGET = 'BUDGET',
+  /**
+   * Whether the function could run couldn't be told (its kill switch or its budget unreadable).
+   */
+  UNAVAILABLE = 'UNAVAILABLE',
+  /**
+   * A document of the request is gone.
+   */
+  NOT_FOUND = 'NOT_FOUND',
+  /**
+   * A document of the request is larger than the model takes, and the function can't render it in pages.
+   */
+  TOO_LARGE = 'TOO_LARGE',
+  /**
+   * A document of the request is in a format the model doesn't read.
+   */
+  FORMAT = 'FORMAT'
+}
+
+/**
+ * The status of an AI request.
+ */
+export enum AIRequestStatus {
   PENDING = 'PENDING',
   DONE = 'DONE',
   FAILED = 'FAILED',
@@ -167,7 +250,7 @@ export enum AIJobStatus {
 }
 
 /**
- * What a person did with the output of an AI job: the AI function's quality metric.
+ * What a person did with the output of an AI request: the AI function's quality metric.
  */
 export enum AIOutcome {
   /**
@@ -185,7 +268,7 @@ export enum AIOutcome {
 }
 
 /**
- * The tokens and the estimated cost of the calls of an AI job.
+ * The tokens and the estimated cost of the calls of an AI request.
  */
 export class AIUsage extends Resource {
   /**
@@ -233,8 +316,8 @@ export class AIUsage extends Resource {
 }
 
 /**
- * The trace of the calls of an AI job: what reached the model, as text, and the documents by reference only. It lives
- * in the back-end's data for the function's retention, never in a log nor in a client's hands.
+ * The trace of the calls of an AI request: what reached the model, as text, and the documents by reference only. It
+ * lives in the back-end's data for the function's retention, never in a log nor in a client's hands.
  */
 export class AITrace extends Resource {
   /**
@@ -255,11 +338,11 @@ export class AITrace extends Resource {
    */
   schema?: string;
   /**
-   * Of a job that failed on its answer: what the answer was refused for (the schema's checks, or the project's).
+   * Of a request that failed on its answer: what the answer was refused for (the schema's checks, or the project's).
    */
   problems?: string[];
   /**
-   * Of a job that failed on its answer: the last answer refused.
+   * Of a request that failed on its answer: the last answer refused.
    */
   refusedOutput?: any;
 
@@ -275,7 +358,7 @@ export class AITrace extends Resource {
 }
 
 /**
- * A document of an AI job's trace: a reference, never the content.
+ * A document of an AI request's trace: a reference, never the content.
  */
 export class AITraceDocument extends Resource {
   /**
@@ -303,3 +386,14 @@ export class AITraceDocument extends Resource {
     if (x.ref) this.ref = this.clean(x.ref, String);
   }
 }
+
+/**
+ * The reasons for skipping a request that say the function couldn't run, not that its documents couldn't be read.
+ */
+const AVAILABILITY_SKIP_REASONS: string[] = [AISkipReason.DISABLED, AISkipReason.BUDGET, AISkipReason.UNAVAILABLE];
+/**
+ * The errors of a failed request whose cause is the content (as idea-aws's AI module writes them): a document that
+ * can't be sent or that Bedrock refuses, an answer refused twice or cut, a call the model declines, a document too slow
+ * to read on every attempt. Another run would end the same.
+ */
+const CONTENT_ERRORS = ['DOCUMENT', 'SCHEMA', 'VALIDATION', 'REFUSED', 'TIMEOUT'];
