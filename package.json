@@ -4,6 +4,13 @@
   "engines": {
     "node": ">=24.0.0"
   },
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": ">=12",
+      "onFail": "error"
+    }
+  },
   "description": "IDEA's utility functions",
   "license": "MPL-2.0",
   "main": "dist/index.js",
@@ -14,7 +21,7 @@
     "docs": "typedoc index.ts --customCss ./docs.style.css",
     "test": "npm run compile && node --test",
     "build": "./build.sh",
-    "publishPackage": "./build.sh && npm publish"
+    "publishPackage": "npm ci && ./build.sh && npm publish"
   },
   "repository": {
     "type": "git",
