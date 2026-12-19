@@ -4,7 +4,7 @@ import isURL from 'validator/lib/isURL';
 import isFQDN from 'validator/lib/isFQDN';
 import isDate from 'validator/lib/isDate';
 import isISO8601 from 'validator/lib/isISO8601';
-import { marked } from 'marked';
+import { Marked, marked, Tokens } from 'marked';
 
 import { markdown } from './markdown';
 import { ISODateString, ISOString } from './epoch';
@@ -184,9 +184,25 @@ export type isEmptyFieldTypes =
 
 /**
  * Convert a markdown string to HTML.
+ *
+ * With `escapeHtml`, the HTML written in the markdown comes out as text instead of markup, while the markdown itself
+ * (emphasis, lists, links) is converted as usual. It's for a markdown typed by somebody else that becomes an email or
+ * a PDF, where no browser's sanitizer stands between their markup and whoever reads it.
  */
-export const mdToHtml = (mdString: markdown | string): string =>
-  !mdString ? '' : (marked(mdString, { gfm: true, breaks: true }) as string);
+export const mdToHtml = (mdString: markdown | string, options: { escapeHtml?: boolean } = {}): string => {
+  if (!mdString) return '';
+  if (options.escapeHtml) return markedWithHtmlAsText.parse(mdString) as string;
+  return marked(mdString, { gfm: true, breaks: true }) as string;
+};
+/**
+ * A converter of its own, so that the shared `marked` keeps the HTML for whoever wants it. Its `html` renders both the
+ * blocks and the tags inside a line.
+ */
+const markedWithHtmlAsText = new Marked({ gfm: true, breaks: true }).use({
+  renderer: { html: ({ text }: Tokens.HTML | Tokens.Tag): string => escapeHtml(text) }
+});
+const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, char => HTML_ENTITIES[char]);
+const HTML_ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 //
 // DEPRECATED
