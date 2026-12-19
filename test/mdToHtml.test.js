@@ -29,13 +29,30 @@ test('mdToHtml: with escapeHtml, the HTML of the markdown comes out as text', ()
     ],
     ['<img src=x onerror=alert(1)>', '&lt;img src=x onerror=alert(1)&gt;'],
     ['<script>alert(1)</script>', '&lt;script&gt;alert(1)&lt;/script&gt;'],
-    ["a <span title='x'>quote</span>", '&lt;span title=&#39;x&#39;&gt;']
+    ["a <span title='x'>quote</span>", '&lt;span title=&#39;x&#39;&gt;'],
+    ['a <code> <img src=x onerror=alert(1) b', '&lt;code&gt; &lt;img src=x onerror=alert(1) b'],
+    ['a <kbd> <!-- hidden', '&lt;kbd&gt; &lt;!-- hidden']
   ];
   for (const [input, expected] of cases) {
     const html = mdToHtml(input, { escapeHtml: true });
     assert.ok(html.includes(expected), `${JSON.stringify(input)} gave ${html}`);
-    assert.doesNotMatch(html, /<(a|img|script|div|span)[\s>]/, `${JSON.stringify(input)} kept a tag: ${html}`);
+    assert.doesNotMatch(
+      html,
+      /<(a|img|script|div|span|code|kbd)[\s>]|<!--/,
+      `${JSON.stringify(input)} kept a tag: ${html}`
+    );
   }
+});
+
+test('mdToHtml: with escapeHtml, the alt of an image is text', () => {
+  assert.match(
+    mdToHtml('![x" onerror="alert(1)](x)', { escapeHtml: true }),
+    /<img src="x" alt="x&quot; onerror=&quot;alert\(1\)">/
+  );
+  assert.match(
+    mdToHtml('![a **bold** logo](https://example.com/logo.png "the logo")', { escapeHtml: true }),
+    /<img src="https:\/\/example\.com\/logo\.png" alt="a bold logo" title="the logo">/
+  );
 });
 
 test('mdToHtml: with escapeHtml, the markdown itself is converted as usual', () => {
@@ -47,6 +64,10 @@ test('mdToHtml: with escapeHtml, the markdown itself is converted as usual', () 
   assert.match(html, /<br>/);
   assert.match(html, /<a href="https:\/\/example\.com">a link<\/a>/);
   assert.match(html, /<a href="http:\/\/www\.example\.com">www\.example\.com<\/a>/);
+  assert.match(
+    mdToHtml('- [x] done', { escapeHtml: true }),
+    /<li><input checked="" disabled="" type="checkbox"> done<\/li>/
+  );
 });
 
 test('mdToHtml: escapeHtml leaves the shared converter alone', () => {

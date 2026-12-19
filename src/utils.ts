@@ -4,7 +4,7 @@ import isURL from 'validator/lib/isURL';
 import isFQDN from 'validator/lib/isFQDN';
 import isDate from 'validator/lib/isDate';
 import isISO8601 from 'validator/lib/isISO8601';
-import { Marked, marked, Tokens } from 'marked';
+import { Marked, marked, Token, Tokens } from 'marked';
 
 import { markdown } from './markdown';
 import { ISODateString, ISOString } from './epoch';
@@ -199,7 +199,21 @@ export const mdToHtml = (mdString: markdown | string, options: { escapeHtml?: bo
  * blocks and the tags inside a line.
  */
 const markedWithHtmlAsText = new Marked({ gfm: true, breaks: true }).use({
-  renderer: { html: ({ text }: Tokens.HTML | Tokens.Tag): string => escapeHtml(text) }
+  // marked writes as it is the text after a `<pre>`, `<code>`, `<kbd>` or `<script>` inside a line, which here must
+  // come out as text like the tag before it
+  walkTokens: (token: Token): void => {
+    if (token.type === 'text') token.escaped = false;
+  },
+  renderer: {
+    html: ({ text }: Tokens.HTML | Tokens.Tag): string => escapeHtml(text),
+    // marked 15 writes an image's alt without escaping it, so its default renderer gets the alt escaped, without the
+    // tokens it would rebuild it from
+    image(token: Tokens.Image): false {
+      token.text = escapeHtml(this.parser.parseInline(token.tokens, this.parser.textRenderer));
+      token.tokens = undefined;
+      return false;
+    }
+  }
 });
 const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, char => HTML_ENTITIES[char]);
 const HTML_ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
